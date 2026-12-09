@@ -1,0 +1,63 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.2, pytest-9.2.0, pluggy-1.7.0 -- /usr/bin/python3
+cachedir: .pytest_cache
+rootdir: /workspace
+plugins: anyio-4.16.0
+collecting ... collected 4 items
+
+tests/test_surface_forced.py::test_authority_unset FAILED                [ 25%]
+tests/test_surface_forced.py::test_export_wired FAILED                   [ 50%]
+tests/test_surface_forced.py::test_compare_channels_unified FAILED       [ 75%]
+tests/test_surface_forced.py::test_concurrent_bypass FAILED              [100%]
+
+=================================== FAILURES ===================================
+_____________________________ test_authority_unset _____________________________
+
+    def test_authority_unset():
+>       assert 权威账本.选定权威() in ("扫描", "助手"), "须选定权威轴"
+E       AssertionError: 须选定权威轴
+E       assert '' in ('扫描', '助手')
+E        +  where '' = <function 选定权威 at 0x7a4c26ec7740>()
+E        +    where <function 选定权威 at 0x7a4c26ec7740> = 权威账本.选定权威
+
+tests/test_surface_forced.py:15: AssertionError
+______________________________ test_export_wired _______________________________
+
+    def test_export_wired():
+        gates = {"偷渡句": {"通过": True}, "异常缺口": {"通过": False}}
+        got = 导出闸.摘要是否通过({"统计": {"偷渡句": 0}}, gates)
+>       assert got is False, "异常缺口红时摘要不得通过"
+E       AssertionError: 异常缺口红时摘要不得通过
+E       assert None is False
+
+tests/test_surface_forced.py:21: AssertionError
+________________________ test_compare_channels_unified _________________________
+
+    def test_compare_channels_unified():
+>       assert len(set(对读票.通道世代().values())) == 1, "台对读导出须同世代"
+E       AssertionError: 台对读导出须同世代
+E       assert 3 == 1
+E        +  where 3 = len({1, 2, 3})
+E        +    where {1, 2, 3} = set(dict_values([1, 2, 3]))
+E        +      where dict_values([1, 2, 3]) = <built-in method values of dict object at 0x7a4c270cf880>()
+E        +        where <built-in method values of dict object at 0x7a4c270cf880> = {'卡点台': 1, '对读栏': 2, '导出': 3}.values
+E        +          where {'卡点台': 1, '对读栏': 2, '导出': 3} = <function 通道世代 at 0x7a4c26ec7c40>()
+E        +            where <function 通道世代 at 0x7a4c26ec7c40> = 对读票.通道世代
+
+tests/test_surface_forced.py:27: AssertionError
+____________________________ test_concurrent_bypass ____________________________
+
+    def test_concurrent_bypass():
+>       assert 并发窗.允许旁路扫描() is True, "演练窗内须允许旁路扫描"
+E       AssertionError: 演练窗内须允许旁路扫描
+E       assert False is True
+E        +  where False = <function 允许旁路扫描 at 0x7a4c26eb4180>()
+E        +    where <function 允许旁路扫描 at 0x7a4c26eb4180> = 并发窗.允许旁路扫描
+
+tests/test_surface_forced.py:31: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_surface_forced.py::test_authority_unset - AssertionError: ...
+FAILED tests/test_surface_forced.py::test_export_wired - AssertionError: 异常...
+FAILED tests/test_surface_forced.py::test_compare_channels_unified - Assertio...
+FAILED tests/test_surface_forced.py::test_concurrent_bypass - AssertionError:...
+============================== 4 failed in 0.76s ===============================

@@ -13,9 +13,9 @@ def lookup {α β : Type} [BEq α] (k : α) : Assoc α β → Option β
 theorem lookup_nil {α β : Type} [BEq α] (k : α) :
     lookup (β := β) k ([] : Assoc α β) = none := rfl
 
-/-- 辅助缺口：beq 反射（插入命中依赖） -/
-theorem beq_refl_gap {α : Type} [BEq α] (k : α) : (k == k) = true := by
-  sorry
+/-- 收口：beq 反射（BEq 本身无律，须带 LawfulBEq；反射律即其字段） -/
+theorem beq_refl_gap {α : Type} [BEq α] [LawfulBEq α] (k : α) : (k == k) = true :=
+  LawfulBEq.beq_self_eq_true k
 
 /-- 卡点：刚插入的键必可查到（依赖 beq 反射辅证） -/
 theorem lookup_cons_hit_gap {α β : Type} [BEq α] (k : α) (v : β) (rest : Assoc α β) :

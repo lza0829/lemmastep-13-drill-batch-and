@@ -13,6 +13,7 @@ from typing import Any
 
 from .catalog import DRILLS, ENTRIES, PACKS
 from .modules import 并发窗 as concurrent_win
+from .modules import 对读票 as compare_ticket
 from .modules import 邻包隔离 as pack_iso
 
 # 队内黑话不进对外文案；扫描仍认常见未收口/偷渡标记
@@ -25,6 +26,21 @@ SMUGGLE_PATTERNS = [
     re.compile(r"\baxiom\b"),
     re.compile(r"\bconstant\b\s+\w+\s*:"),  # 粗检：新增常量声明偷渡
 ]
+
+# 锚点定理块正则按锚点缓存：整批 8 演练 × 28 条目反复取同一锚点，避免重复编译。
+_ANCHOR_PATTERN_CACHE: dict[str, re.Pattern[str]] = {}
+
+
+def _anchor_pattern(anchor: str) -> re.Pattern[str]:
+    pat = _ANCHOR_PATTERN_CACHE.get(anchor)
+    if pat is None:
+        pat = re.compile(
+            rf"(theorem|lemma)\s+{re.escape(anchor)}\b[\s\S]*?"
+            r"(?=\n(?:theorem|lemma|end|namespace|inductive|def)\b|\Z)",
+            re.M,
+        )
+        _ANCHOR_PATTERN_CACHE[anchor] = pat
+    return pat
 
 
 @dataclass
@@ -45,6 +61,7 @@ class ProofWorkspace:
         self._lean = shutil.which("lean")
         self._sealed_snapshot: set[str] | None = None
         self._touch_pack: str | None = None
+        self.batch_seq: int = 0
 
     def remember_sealed(self, scan: dict[str, Any] | None = None) -> set[str]:
         scan = scan or self.full_scan()
@@ -83,11 +100,7 @@ class ProofWorkspace:
 
     def theorem_has_gap(self, text: str, anchor: str) -> bool | None:
         """Find theorem block by anchor; True if gap marker inside until next theorem/end."""
-        # match theorem/def name
-        pat = re.compile(
-            rf"(theorem|lemma)\s+{re.escape(anchor)}\b[\s\S]*?(?=\n(?:theorem|lemma|end|namespace|inductive|def)\b|\Z)",
-            re.M,
-        )
+        pat = _anchor_pattern(anchor)
         m = pat.search(text)
         if not m:
             return None
@@ -205,6 +218,9 @@ class ProofWorkspace:
         ms = (time.perf_counter() - t0) * 1000
         self.stats.check_count += 1
         self.stats.last_check_ms = ms
+        # 本次扫描快照封票：卡点台/对读栏/导出共用同一世代（单世代整体切换，
+        # 并发旁路扫描下也不会观察到三通道互异）。
+        compare_ticket.拨同票(self.stats.check_count)
         expected_gaps = {e["锚"] for e in ENTRIES if not e["期望收口"]}
         unexpected = []
         for e in ENTRIES:
@@ -254,13 +270,16 @@ class ProofWorkspace:
             "邻包违规": neighbor_hits,
         }
 
-    def run_drill(self, code: str) -> dict[str, Any]:
+    def run_drill(self, code: str, scan: dict[str, Any] | None = None) -> dict[str, Any]:
         meta = next((d for d in DRILLS if d["编号"] == code), None)
         if not meta:
             raise ValueError(f"未知演练 {code}")
         t0 = time.perf_counter()
         fault = 0
-        scan = self.full_scan()
+        # 整批演练可传入同一份扫描快照：一轮内各演练同票同快照，且把整批
+        # 扫描次数从「每演练一次」降为「整批一次」，压低高负载下的回执耗时。
+        if scan is None:
+            scan = self.full_scan()
         anchor = meta["锚"]
         if anchor == "*":
             smuggle = scan["统计"]["偷渡句"]
@@ -307,9 +326,14 @@ class ProofWorkspace:
         results = []
         t0 = time.perf_counter()
         faults_before = self.stats.process_faults
+        self.batch_seq += 1
+        batch_seq = self.batch_seq
         with concurrent_win.演练互斥() as gen:
+            # 整批共享一次扫描快照：8 条明细的核对都基于同一轮证册状态，
+            # 杜绝批内各演练各扫各的造成的口径漂移。
+            batch_scan = self.full_scan()
             for d in DRILLS:
-                results.append(self.run_drill(d["编号"]))
+                results.append(self.run_drill(d["编号"], scan=batch_scan))
         ms = (time.perf_counter() - t0) * 1000
         # 演练回执本身写 0；窗内异线程拒扫会抬 process_faults，必须计入整批
         faults = sum(int(r["进程异常"]) for r in results) + max(
@@ -317,6 +341,7 @@ class ProofWorkspace:
         )
         fails = sum(1 for r in results if not r["核对通过"])
         return {
+            "批次序号": batch_seq,
             "明细": results,
             "耗时毫秒": round(ms, 2),
             "进程异常合计": faults,

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -191,6 +192,8 @@ def drill_all():
     )
     batch["门槛"] = gates
     batch["整批通过"] = all(g["通过"] for g in gates.values())
+    # 同轮对读通道：三通道必须同世代（与本回执门槛同一轮快照口径）
+    batch["对读通道"] = compare_ticket.通道世代()
     return batch
 
 
@@ -199,27 +202,43 @@ def history():
     return {"记录": ws.stats.history[-200:]}
 
 
+_EXPORT_SEQ = 0
+_EXPORT_SEQ_LOCK = threading.Lock()
+
+
 @app.get("/api/export/summary")
 def export_summary():
+    global _EXPORT_SEQ
     scan = ws.full_scan()
     gates = _gates({"扫描": scan})
-    # 导出闸空桩：故意跟门槛脱钩——只要偷渡为 0 就报通过（无视异常缺口）→ 谎绿
+    # 导出闸已接线：导出通过与五门全绿严格同真假。即便模块回退 None，
+    # 也按「五门全绿」判定，绝不允许偷渡为 0 就谎绿。
     export_pass = export_gate.摘要是否通过(scan, gates)
     if export_pass is None:
-        export_pass = int((scan.get("统计") or {}).get("偷渡句") or 0) == 0
+        export_pass = all(g["通过"] for g in gates.values())
+    with _EXPORT_SEQ_LOCK:
+        _EXPORT_SEQ += 1
+        export_seq = _EXPORT_SEQ
+    stamp = time_str()
+    勾对表 = export_gate.五门勾对表(gates)
+    channels = compare_ticket.通道世代()
     lines = [
         "证阶 · 收口摘要",
-        f"时间：{time_str()}",
+        f"导出序号：#{export_seq}",
+        f"时间：{stamp}",
+        f"快照指纹：{compare_ticket.快照指纹(scan)}",
+        f"对读世代：{channels.get('导出')}",
         f"已收口：{(scan.get('统计') or {}).get('已收口')}",
         f"未收口：{(scan.get('统计') or {}).get('未收口')}",
         f"偷渡句：{(scan.get('统计') or {}).get('偷渡句')}",
         f"耗时毫秒：{scan.get('耗时毫秒')}",
-        f"快照指纹：{compare_ticket.快照指纹(scan)}",
         "门闩：",
     ]
     for name, g in gates.items():
         flag = "过" if g["通过"] else "未过"
         lines.append(f"- {name}：{flag}")
+    # 五门勾对表逐门写入导出正文，异常缺口项不得缺。
+    lines.extend(export_gate.勾对表正文(gates))
     if scan.get("异常条目"):
         lines.append("异常条目：" + "、".join(scan["异常条目"]))
     for note in export_gate.备注行(scan):
@@ -232,8 +251,12 @@ def export_summary():
         "标题": "收口摘要",
         "正文": text,
         "行": [{"内容": ln} for ln in lines],
+        "导出序号": export_seq,
+        "导出时间戳": stamp,
         "整包通过": bool(export_pass),
         "门槛全绿": all(g["通过"] for g in gates.values()),
+        "五门勾对表": 勾对表,
+        "对读通道": channels,
         "快照指纹": compare_ticket.快照指纹(scan),
     }
 
@@ -241,4 +264,6 @@ def export_summary():
 def time_str() -> str:
     import time
 
-    return time.strftime("%Y-%m-%d %H:%M:%S")
+    now = time.time()
+    ms = int((now - int(now)) * 1000)
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)) + f".{ms:03d}"

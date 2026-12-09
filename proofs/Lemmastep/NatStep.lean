@@ -30,8 +30,12 @@ theorem add_comm (n m : N) : add n m = add m n := by
   | z => simp [zero_add, add_zero]
   | s n ih => simp [succ_add, add_succ, ih]
 
-/-- 卡点：结合律（不可直接引用 Nat.add_assoc） -/
+/-- 收口：结合律（对 a 归纳；不引用 Nat.add_assoc） -/
 theorem add_assoc_gap (a b c : N) : add (add a b) c = add a (add b c) := by
-  sorry
+  induction a with
+  | z => rfl
+  | s a ih =>
+      show s (add (add a b) c) = s (add a (add b c))
+      rw [ih]
 
 end Lemmastep.NatStep
